@@ -1,7 +1,7 @@
 # Live backdrop quality implementation plan
 
 Scope: approved fourth improvement, implemented inline. Assurance tier B for the additive
-public rendering API. Existing APIs remain compatible; changes are recorded under Unreleased.
+public rendering API. Existing APIs remain compatible; changes are recorded under 0.2.0.
 
 ## Requirements and verification
 

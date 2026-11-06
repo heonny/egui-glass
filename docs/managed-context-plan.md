@@ -1,7 +1,7 @@
 # Managed glass context
 
 Approved fifth improvement, implemented inline. Tier B: additive public API and GPU
-resource ownership. Legacy functions remain supported; changes are recorded under Unreleased.
+resource ownership. Legacy functions remain supported; changes are recorded under 0.2.0.
 
 | Requirement | Implementation | Verification |
 |---|---|---|

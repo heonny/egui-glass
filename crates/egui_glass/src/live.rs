@@ -22,7 +22,7 @@ pub(crate) struct LiveState {
 }
 
 fn state_id() -> Id {
-    Id::new("egui_glass::live")
+    Id::unique("egui_glass::live")
 }
 
 pub(crate) fn live_state(ctx: &Context) -> Option<LiveState> {
@@ -35,6 +35,26 @@ pub(crate) fn live_state(ctx: &Context) -> Option<LiveState> {
 pub struct LiveBackdrop {
     twin: Context,
     pending_fonts: Arc<Mutex<Option<FontDefinitions>>>,
+    pending_textures: Arc<PendingTextures>,
+}
+
+/// Twin texture updates waiting for the next off-screen render. egui sends each font-atlas
+/// change only once, so a frame whose paint callback never runs must not lose them.
+#[derive(Default)]
+struct PendingTextures(Mutex<egui::TexturesDelta>);
+
+impl PendingTextures {
+    fn take(&self) -> egui::TexturesDelta {
+        std::mem::take(&mut *self.0.lock().expect("texture update lock poisoned"))
+    }
+}
+
+impl Drop for PendingTextures {
+    /// Nothing can apply them once every live backdrop clone and pending callback is gone, and epaint
+    /// panics in debug builds when unapplied deltas are dropped.
+    fn drop(&mut self) {
+        self.0.get_mut().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
+    }
 }
 
 impl LiveBackdrop {
@@ -60,7 +80,7 @@ impl LiveBackdrop {
             .expect("egui_glass::init must be called before LiveBackdrop::new");
         let resources = LiveResources::new(&render_state.device, mipgen);
         renderer.callback_resources.insert(resources);
-        Self { twin, pending_fonts: Arc::new(Mutex::new(fonts)) }
+        Self { twin, pending_fonts: Arc::new(Mutex::new(fonts)), pending_textures: Arc::default() }
     }
 
     /// Updates the off-screen fonts to match the main egui context.
@@ -99,7 +119,7 @@ impl LiveBackdrop {
         if let Some(fonts) = self.pending_fonts.lock().expect("font update lock poisoned").take() {
             self.twin.set_fonts(fonts);
         }
-        let (id, rect, clip, layer, layout) = (ui.id(), ui.max_rect(), ui.clip_rect(), ui.layer_id(), *ui.layout());
+        let (id, rect, clip, layer, layout) = (ui.scope_id(), ui.max_rect(), ui.clip_rect(), ui.layer_id(), *ui.layout());
         let twin = self.twin.clone();
         let output = self.twin.run_ui(input, |_root| {
             let mut ui = Ui::new(twin.clone(), id, UiBuilder::new().layer_id(layer).max_rect(rect).layout(layout));
@@ -108,8 +128,9 @@ impl LiveBackdrop {
         });
         let primitives = self.twin.tessellate(output.shapes, output.pixels_per_point);
 
-        let frame = FrameData { primitives, textures_delta: output.textures_delta, clear, quality };
-        let callback = LiveCallback { frame: Mutex::new(Some(frame)) };
+        self.pending_textures.0.lock().expect("texture update lock poisoned").append(output.textures_delta);
+        let frame = FrameData { primitives, clear, quality };
+        let callback = LiveCallback { frame: Mutex::new(Some(frame)), textures: self.pending_textures.clone() };
         ui.painter().set(slot, Shape::Callback(egui_wgpu::Callback::new_paint_callback(rect, callback)));
         let state = LiveState { pass_nr: ctx.cumulative_pass_nr(), screen_rect: ctx.viewport_rect() };
         ctx.data_mut(|d| d.insert_temp(state_id(), state));
@@ -118,13 +139,13 @@ impl LiveBackdrop {
 
 struct FrameData {
     primitives: Vec<ClippedPrimitive>,
-    textures_delta: egui::TexturesDelta,
     clear: Color32,
     quality: LiveBackdropQuality,
 }
 
 struct LiveCallback {
     frame: Mutex<Option<FrameData>>,
+    textures: Arc<PendingTextures>,
 }
 
 impl CallbackTrait for LiveCallback {
@@ -147,7 +168,15 @@ impl CallbackTrait for LiveCallback {
                 }
             }
         }
+        let mut textures = self.textures.take();
+        // Hash order is fine: each id's deltas stay in order and ids are independent.
+        for (id, deltas) in &textures.set {
+            for delta in deltas {
+                res.renderer.update_texture(device, queue, *id, delta);
+            }
+        }
         if screen.size_in_pixels.contains(&0) {
+            free_textures(&mut res.renderer, &mut textures);
             return Vec::new();
         }
         let scaled_screen = frame.quality.screen(screen);
@@ -156,9 +185,6 @@ impl CallbackTrait for LiveCallback {
         let target = res.target.as_ref().expect("target created above");
         let mipgen = res.mipgen.clone();
 
-        for (id, delta) in &frame.textures_delta.set {
-            res.renderer.update_texture(device, queue, *id, delta);
-        }
         // Keep the original projection: rounding odd target sizes must not shift the page.
         let commands = res.renderer.update_buffers(device, queue, encoder, &frame.primitives, screen);
         let clip_scale = egui::vec2(
@@ -190,9 +216,7 @@ impl CallbackTrait for LiveCallback {
                 .forget_lifetime();
             res.renderer.render(&mut pass, &frame.primitives, &scaled_screen);
         }
-        for id in &frame.textures_delta.free {
-            res.renderer.free_texture(id);
-        }
+        free_textures(&mut res.renderer, &mut textures);
         mipgen.generate(encoder, target);
         let (sample_view, mips) = (target.sample_view.clone(), target.mip_levels());
         let pass_nr = res.pass_counter;
@@ -204,6 +228,14 @@ impl CallbackTrait for LiveCallback {
     }
 
     fn paint(&self, _info: egui::PaintCallbackInfo, _pass: &mut wgpu::RenderPass<'static>, _resources: &CallbackResources) {}
+}
+
+/// Frees after painting, as egui requires, and marks the delta as handled.
+fn free_textures(renderer: &mut egui_wgpu::Renderer, textures: &mut egui::TexturesDelta) {
+    for id in &textures.free {
+        renderer.free_texture(id);
+    }
+    textures.clear();
 }
 
 pub(crate) struct LiveResources {

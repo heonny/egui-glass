@@ -26,7 +26,7 @@ struct Uniforms {
     corner_a: vec4<f32>,   // p, a, b, c   (smoothed corner, px, see renderer::corner_params)
     corner_b: vec4<f32>,   // d, r, theta3
     fill: vec4<f32>,       // colour shown where a sample falls outside the backdrop rect
-    shadow_geo: vec4<f32>, // offset (down), spread
+    shadow_geo: vec4<f32>, // offset (down), spread, painter opacity
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -229,7 +229,7 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
         col = srgb_to_linear(col);
     }
 
-    // Premultiplied output: glass over shadow.
+    // Premultiplied output: glass over shadow, faded like the rest of a disabled or translucent UI.
     let alpha = mask + shadow;
-    return vec4<f32>(col * mask, alpha);
+    return vec4<f32>(col * mask, alpha) * u.shadow_geo.z;
 }

@@ -1,6 +1,6 @@
 # Live backdrop quality and performance
 
-The development version provides `LiveBackdrop::run_with_quality`. Existing `run` calls
+`LiveBackdrop::run_with_quality` was added in 0.2.0. Existing `run` calls
 use `LiveBackdropQuality::Full`, so applications opt in to lower backdrop resolution.
 
 ```rust

@@ -11,14 +11,14 @@
 Glass surfaces for [egui](https://github.com/emilk/egui), inspired by Apple's *Liquid Glass*:
 edge refraction, frosted blur, tint, and a thin bevel highlight, rendered on the GPU through
 `egui-wgpu`. Includes containers, capsule buttons, glass sliders, toolbars, light/dark presets, and an optional
-live backdrop for refracting egui content. The development version adds short hover/press
-material transitions for buttons and sliders; released 0.1.5 switches states instantly.
+live backdrop for refracting egui content. Buttons and sliders use short hover/press
+material transitions.
 
 ![demo](https://raw.githubusercontent.com/heonny/egui-glass/main/docs/demo.png)
 
 ## Quick start
 
-Requires Rust 1.92+, egui/eframe 0.35, and wgpu 29. Use the **wgpu** renderer; glow is unsupported.
+Requires Rust 1.95+, egui/eframe 0.37, and wgpu 30. Use the **wgpu** renderer; glow is unsupported.
 The `wayland` and `x11` features below enable Linux windowing. A wgpu-compatible graphics
 adapter is required. Start with `cargo new glass-app`, replace its dependencies with the
 following, put the Rust example in `src/main.rs`, and run `cargo run`. No assets or local
@@ -26,9 +26,9 @@ checkout of this repository are needed.
 
 ```toml
 [dependencies]
-eframe = { version = "0.35", default-features = false, features = ["accesskit", "default_fonts", "wgpu", "wayland", "x11"] }
-egui = "0.35"
-egui_glass = "0.1.5"
+eframe = { version = "0.37", default-features = false, features = ["accesskit", "default_fonts", "wgpu", "wayland", "x11"] }
+egui = "0.37"
+egui_glass = "0.2.0"
 ```
 
 ```rust
@@ -57,7 +57,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             egui_glass::show_backdrop(ui, ui.max_rect());
-            egui::Area::new(egui::Id::new("card"))
+            egui::Area::new(egui::Id::unique("card"))
                 .default_pos(egui::pos2(40.0, 40.0)).movable(true).constrain(false)
                 .show(ui.ctx(), |ui| {
                 Glass::default().show(ui, |ui| {
@@ -66,7 +66,7 @@ impl eframe::App for App {
                     let _ = ui.button("Continue"); // ordinary controls inside glass
                 });
             });
-            egui::Area::new(egui::Id::new("bar"))
+            egui::Area::new(egui::Id::unique("bar"))
                 .default_pos(egui::pos2(40.0, 200.0)).movable(true).constrain(false)
                 .show(ui.ctx(), |ui| {
                 GlassToolbar::default().show(ui, |ui| {
@@ -112,7 +112,7 @@ let live = egui_glass::LiveBackdrop::new(rs, None); // default fonts
 live.run(ui, egui::Color32::WHITE, |page| {
     page.label("This text is part of the refracted page.");
 });
-egui::Area::new(egui::Id::new("overlay"))
+egui::Area::new(egui::Id::unique("overlay"))
     .fixed_pos(egui::pos2(20.0, 20.0)).constrain(false)
     .show(ui.ctx(), |ui| {
         egui_glass::Glass::panel().show(ui, |ui| { ui.label("Floating glass"); });
@@ -126,7 +126,7 @@ side effects outside it. Create one live backdrop per renderer. For custom fonts
 page must use textures registered with `egui_glass::register_native_texture` (`set_backdrop`
 does this for its image); ordinary egui texture uploads are not automatically mirrored.
 
-The development version adds per-frame live backdrop quality (not yet released):
+Live backdrop quality can be chosen per frame:
 
 ```rust
 live.run_with_quality(ui, egui::Color32::WHITE, egui_glass::LiveBackdropQuality::Balanced, |page| {
@@ -183,7 +183,7 @@ dismissal. The inner `ScrollArea` scrolls the form, while its footer stays visib
 ```rust
 // In App::ui, after drawing the page. `open` is your &mut bool modal state.
 if *open {
-    let response = egui::Modal::new(egui::Id::new("settings"))
+    let response = egui::Modal::new(egui::Id::unique("settings"))
         .frame(egui::Frame::NONE)
         .show(ui.ctx(), |ui| {
             egui_glass::Glass::panel().inner_margin(egui::Margin::same(20)).show(ui, |ui| {
@@ -204,9 +204,8 @@ if *open {
 
 `Glass::show` and `GlassToolbar::show` apply flat visuals to child controls: transparent
 idle fills, capsule corners, changed foreground and selection colours, and no widget
-borders. This is local to their child UI. On the development version (not yet released),
-use `.preserve_theme(true)` to retain your app's existing buttons, validation colours and
-focus styling:
+borders. This is local to their child UI. Use `.preserve_theme(true)` to retain your app's
+existing buttons, validation colours and focus styling:
 
 ```rust
 egui_glass::Glass::panel().preserve_theme(true).show(ui, |ui| {
@@ -216,19 +215,10 @@ egui_glass::Glass::panel().preserve_theme(true).show(ui, |ui| {
 
 `GlassToolbar` supports the same option. The default is `false`, keeping flat child visuals.
 This option preserves control visuals; glass material, padding and toolbar spacing still
-come from the glass container. In the released **0.1.5** version, snapshot the style
-**before** entering the container instead:
+come from the glass container.
 
-```rust
-let app_style = ui.style().clone();
-egui_glass::Glass::panel().show(ui, |ui| {
-    ui.set_style(app_style);
-    let _ = ui.button("Uses the app's theme");
-});
-```
-
-Choose a glass tint that suits the restored text colours; restoring a light theme on dark
-glass also restores its dark text. Use ordinary egui controls inside glass containers.
+Choose a glass tint that suits the preserved text colours; preserving a light theme on dark
+glass also keeps its dark text. Use ordinary egui controls inside glass containers.
 `GlassButton` paints another glass surface, so use it on the backdrop rather than nesting
 it inside `Glass` or `GlassToolbar`.
 
@@ -266,8 +256,7 @@ choose an ordinary opaque `egui::Frame` in your app instead of drawing glass.
 
 ## Troubleshooting
 
-On the development version, `GlassButton` and `GlassSlider` animate their hover/press
-material changes using the local egui `Style::animation_time`, capped at 120 ms.
+`GlassButton` and `GlassSlider` animate their hover/press material changes using the local egui `Style::animation_time`, capped at 120 ms.
 Use `.animate(false)` on either widget, or set the host animation time to `0.0`, for instant
 transitions. Clicks, focus, slider values and thumb positions still update immediately.
 
@@ -278,16 +267,17 @@ transitions. Clicks, focus, slider values and thumb positions still update immed
 | Glass looks flat or white | Register a non-uniform backdrop, draw it before glass, and reduce tint alpha if needed |
 | Text behind glass does not appear | Static glass sees only its image; use `LiveBackdrop` for page content |
 | Background vanishes around panels | Opaque panel frames cover it; use `Frame::NONE` for those outer frames |
-| Buttons or selection colours changed | Glass applies flat child visuals; use the style-preservation recipe above |
+| Buttons or selection colours changed | Glass applies flat child visuals; use `.preserve_theme(true)` as shown above |
 | Dialog padding doubled | Remove the modal's outer frame padding; give padding to `Glass` once |
 | Floating area moves on its first frame | Use `Area::constrain(false)`; your app then owns viewport placement/clamping |
 | Page does not scroll beneath a floating overlay | egui sends wheel input to the top layer; keep scrolling content in that layer or explicitly route wheel input in your app |
 | Images missing through live glass | Register their native textures with the library before drawing the live page |
 | Headless tests have no GPU renderer | Exercise content using an opaque frame; verify glass rendering separately with wgpu |
+| Emoji or icon glyphs render as boxes after upgrading to egui 0.37 | egui 0.37 moved the emoji fonts behind egui's `monochrome_emoji_fonts` feature; enable it in your app if you use emoji icons |
 
 ## Before adopting
 
-This is a **0.1 library**: suitable for experimenting with glass in native egui apps, with a
+This is a **0.2 library**: suitable for experimenting with glass in native egui apps, with a
 small API that may evolve before 1.0. Evaluate rendering and interaction on your target devices.
 
 - Static glass samples the registered image; it does not automatically capture widgets behind it.
@@ -296,7 +286,9 @@ small API that may evolve before 1.0. Evaluate rendering and interaction on your
   Windows. These are build/test checks, not a GPU rendering certification; browser and mobile
   targets are not covered by CI.
 - `GlassButton` supports Tab navigation, Enter/Space activation, a visible focus outline, and
-  screen-reader button names. Enable the host's AccessKit integration (as above), and use
+  screen-reader button names. Glass fades with the painter opacity, so a `GlassButton` in a
+  disabled UI (`ui.add_enabled_ui(false, ..)`) or under `Ui::set_opacity` dims like other egui
+  widgets. Enable the host's AccessKit integration (as above), and use
   `.accessible_name("Back")` for icon-only buttons. An opaque/reduced-transparency fallback
   remains an application responsibility; check contrast against your actual backdrop.
 - There are no default crate features. Enable `features = ["serde"]` to serialize `GlassStyle`.
@@ -309,7 +301,7 @@ small API that may evolve before 1.0. Evaluate rendering and interaction on your
   limits, the demo app, building the macOS app, publishing.
 - [docs.rs](https://docs.rs/egui_glass) — API docs.
 - [Contributing](https://github.com/heonny/egui-glass/blob/main/CONTRIBUTING.md) — development, bug reports, and release checks.
-- [Changelog](https://github.com/heonny/egui-glass/blob/main/CHANGELOG.md) — changes for the next release.
+- [Changelog](https://github.com/heonny/egui-glass/blob/main/CHANGELOG.md) — changes in each release.
 - [Verification](https://github.com/heonny/egui-glass/blob/main/docs/verification.md) — automated GPU checks and remaining native testing.
 - [Performance](https://github.com/heonny/egui-glass/blob/main/docs/performance.md) — quality options, benchmark commands and measurement limits.
 
@@ -321,7 +313,7 @@ cargo run -p egui_glass_demo --example minimal
 make install                           # macOS: Egui Glass.app into /Applications
 ```
 
-The development demo includes **Copy Rust** to copy the current material as a complete
+The demo includes **Copy Rust** to copy the current material as a complete
 `egui_glass::GlassStyle` expression. **Modified** marks changes relative to the selected
 preset, and **Reset** restores that preset. After Import, the imported material becomes
 the reset baseline. Reset affects the material only; the Live backdrop toggle is unchanged.
@@ -333,9 +325,9 @@ reimplementation of the look and is not affiliated with Apple.
 See [asset provenance](https://github.com/heonny/egui-glass/blob/main/docs/assets.md) for the demo
 images and branding; these assets are not included in the library crate.
 
-### Managed integration (development version)
+### Managed integration
 
-The unreleased `GlassContext` API combines initialization and resource management:
+The `GlassContext` API combines initialization and resource management:
 
 ```rust
 let glass = egui_glass::GlassContext::new(ctx, rs, 1)?;
@@ -349,5 +341,5 @@ Use this in place of `init` and `LiveBackdrop::new`. Access live rendering throu
 an invalid upload preserves the previous backdrop. Native textures registered through
 `glass.register_native_texture(&view)` return cloneable owning handles: retain them through
 rendering, then let the final handle release the registration in both renderers.
-See the [managed API reference](https://github.com/heonny/egui-glass/blob/main/docs/reference.md#managed-setup-development-version)
-for lifetime and MSAA requirements. The published 0.1.5 integration examples above remain valid.
+See the [managed API reference](https://github.com/heonny/egui-glass/blob/main/docs/reference.md#managed-setup)
+for lifetime and MSAA requirements. The `init`-based examples above remain valid.

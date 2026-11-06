@@ -7,12 +7,12 @@ This guide adds topic-specific details. See the [reference](reference.md) for th
 
 ## 1. Requirements
 
-- `eframe` 0.35 with the **wgpu** feature (`renderer: eframe::Renderer::Wgpu`). The glow backend
+- `eframe` 0.37 with the **wgpu** feature (`renderer: eframe::Renderer::Wgpu`). The glow backend
   is not supported.
-- Rust 1.92 or newer.
+- Rust 1.95 or newer.
 
 ```toml
-egui_glass = "0.1.5"                                      # add features = ["serde"] to save styles
+egui_glass = "0.2.0"                                      # add features = ["serde"] to save styles
 ```
 
 ## 2. Register once
@@ -79,8 +79,9 @@ Glass usually floats: put it in an `egui::Area` (with `.constrain(false)`, see t
 why). Paint a custom glass surface before its own foreground content, but after the backdrop.
 Use ordinary egui controls inside `Glass`; they receive flat visuals automatically.
 `GlassButton` and other glass surfaces still paint their own glass, so do not nest them inside
-a glass container. To retain your existing control theme, use the README's
-[style-preservation recipe](https://github.com/heonny/egui-glass#preserve-your-existing-control-theme).
+a glass container. To retain your existing control theme, call `.preserve_theme(true)` on the
+container; see the README's
+[theme preservation](https://github.com/heonny/egui-glass#preserve-your-existing-control-theme).
 
 ### Glass sliders (since 0.1.4)
 
@@ -148,9 +149,9 @@ With the `serde` feature `GlassStyle` is `Serialize + Deserialize` (missing fiel
 defaults), so a style can live in your settings file. The demo's Export / Import buttons do this
 with JSON.
 
-## Live quality in the development version
+## Live quality
 
-In the development version, use `live.run_with_quality(ui, clear,
+Use `live.run_with_quality(ui, clear,
 egui_glass::LiveBackdropQuality::Balanced, closure)` to render the backdrop at 0.75×
 resolution, or `Performance` for 0.5×. The existing `run` keeps full resolution.
 The visible page is unaffected, but refracted small text becomes softer. Extra layout
@@ -166,12 +167,12 @@ old imported JSON settings default to full quality. See [performance](performanc
 - Wheel does not scroll under a floating panel: egui routes the wheel to the topmost layer; see
   the demo's forwarding in `scene()`.
 
-## Simpler setup in the development version
+## Managed setup
 
-The demo now stores a `GlassContext` instead of separately calling `init`, constructing
+The demo stores a `GlassContext` instead of separately calling `init`, constructing
 `LiveBackdrop`, and passing the renderer to every image upload. Create it with
 `GlassContext::new(ctx, rs, samples)?`, call `glass.set_fonts(fonts)` once for both contexts,
 and upload images with `glass.set_backdrop(&image)?`. Use `glass.live_backdrop()` for live
 rendering. Existing standalone setup remains supported; do not mix setup paths on the
-same renderer. See [managed setup](reference.md#managed-setup-development-version) for errors
+same renderer. See [managed setup](reference.md#managed-setup) for errors
 and owned native-texture handles.

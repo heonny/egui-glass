@@ -2,7 +2,21 @@
 
 ## Unreleased
 
-These changes are available in the development checkout; the published crate remains 0.1.5.
+## 0.2.0 - 2026-11-06
+
+### Compatibility
+
+- Require egui, eframe and egui-wgpu 0.37, wgpu 30 and Rust 1.95 (egui 0.37's minimum).
+  Apps on egui 0.35 should stay on 0.1.5.
+
+### Fixes
+
+- Glass surfaces now follow the painter's opacity. egui does not fade paint callbacks, so a
+  `GlassButton` in a disabled UI, or glass under `Ui::set_opacity`, previously drew at full strength
+  while its label faded.
+- `LiveBackdrop` keeps off-screen texture updates until a render applies them. A frame whose paint
+  callback never ran used to drop them, losing font-atlas changes; on egui 0.37 that drop also
+  panics in debug builds.
 
 ### Integration
 

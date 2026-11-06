@@ -3,11 +3,12 @@ use egui_glass::GlassButton;
 
 fn frame(ctx: &Context, events: Vec<Event>, enabled: bool) -> (FullOutput, Response) {
     let mut response = None;
-    let output = ctx.run_ui(RawInput { events, ..Default::default() }, |ui| {
+    let mut output = ctx.run_ui(RawInput { events, ..Default::default() }, |ui| {
         ui.add_enabled_ui(enabled, |ui| {
             response = Some(GlassButton::new("Continue").show(ui));
         });
     });
+    output.textures_delta.clear();
     (output, response.unwrap())
 }
 
@@ -71,9 +72,10 @@ fn icon_button_exposes_its_accessible_name() {
     let ctx = Context::default();
     ctx.enable_accesskit();
     let mut id = None;
-    let output = ctx.run_ui(RawInput::default(), |ui| {
+    let mut output = ctx.run_ui(RawInput::default(), |ui| {
         id = Some(GlassButton::new("‹").icon().accessible_name("Back").show(ui).id);
     });
+    output.textures_delta.clear();
     let update = output.platform_output.accesskit_update.unwrap();
     let (_, node) = update.nodes.iter().find(|(node_id, _)| *node_id == id.unwrap().accesskit_id()).unwrap();
     assert_eq!(node.role(), accesskit::Role::Button);
@@ -103,13 +105,13 @@ fn tab_navigation_skips_disabled_buttons_and_reverses() {
     let mut ids = Vec::new();
     let mut run = |events: Vec<Event>, modifiers: Modifiers| {
         ids.clear();
-        let _ = ctx.run_ui(RawInput { events, modifiers, ..Default::default() }, |ui| {
+        ctx.run_ui(RawInput { events: [vec![Event::ModifiersChanged(modifiers)], events].concat(), ..Default::default() }, |ui| {
             ids.push(GlassButton::new("First").show(ui).id);
             ui.add_enabled_ui(false, |ui| {
                 ids.push(GlassButton::new("Disabled").show(ui).id);
             });
             ids.push(GlassButton::new("Last").show(ui).id);
-        });
+        }).drop_without_applying_deltas();
         ids.clone()
     };
     let ids = run(vec![], Modifiers::NONE);

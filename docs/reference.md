@@ -16,7 +16,7 @@ works, its limits, the demo, packaging and publishing. For the short version see
 8. [Demo app](#demo-app)
 9. [macOS app bundle](#macos-app-bundle)
 10. [Development and releases](#development-and-releases)
-11. [Managed setup (development version)](#managed-setup-development-version)
+11. [Managed setup](#managed-setup)
 
 ## Setup
 
@@ -24,7 +24,7 @@ works, its limits, the demo, packaging and publishing. For the short version see
 |---|---|---|
 | `init(render_state: &RenderState, msaa_samples: u32)` | once | Compiles the glass pipeline and installs shared GPU resources into egui-wgpu's callback resources. `msaa_samples` must match `NativeOptions::multisampling` (pass 1 when that is 0). |
 
-Requirements: Rust 1.92+, `eframe`/`egui-wgpu` 0.35, wgpu 29. Backends: Metal, Vulkan, DX12
+Requirements: Rust 1.95+, `eframe`/`egui-wgpu` 0.37, wgpu 30. Backends: Metal, Vulkan, DX12
 (selected by the host's wgpu configuration). These are backend options, not a claim of runtime
 verification on every device. The glow backend is not supported because the effect is a wgpu paint
 callback.
@@ -61,7 +61,7 @@ Glass::panel()            // GlassStyle::panel()
 Glass::panel_dark()
 Glass::new(style)
     .inner_margin(Margin)  // default Margin::same(16)
-    .preserve_theme(true) // unreleased; default false
+    .preserve_theme(true) // default false
     .show(ui, |ui| …) -> InnerResponse<R>
 ```
 
@@ -79,14 +79,15 @@ GlassButton::new(text)     // capsule, GlassStyle::regular()
     .min_size(Vec2)        // default 44 x 44
     .text_color(Color32)   // default: strong text colour, white on dark glass
     .accessible_name("Back") // screen-reader name; defaults to the visible text
-    .animate(false)        // unreleased; default true
+    .animate(false)        // default true
     .show(ui) -> Response
 ```
 
 Hover and press use `style.hovered()` / `style.pressed()` (brighter / dimmer variants).
-In the development version, brightness, specular strength and tint transition using the
-local `Style::animation_time`, capped at 120 ms. `.animate(false)` or a host animation
-time of zero switches instantly. Geometry, input and focus are not animated.
+Brightness, specular strength and tint transition using the local `Style::animation_time`,
+capped at 120 ms. `.animate(false)` or a host animation time of zero switches instantly.
+Geometry, input and focus are not animated. In a disabled UI the glass dims with the label,
+because glass honours `ui.painter().opacity()`.
 Keyboard focus adds an outline in the theme's selection stroke colour. Tab / Shift+Tab and
 Enter / Space use egui's standard focus and activation handling. The button registers its role,
 name, enabled state, and actions with egui's accessibility tree; the host must enable its native
@@ -101,13 +102,13 @@ A capsule bar for flat buttons (`ui.button`, `ui.selectable_label`, …):
 GlassToolbar::default().spacing(6.0).show(ui, |ui| { let _ = ui.button("↩"); }) -> InnerResponse<R>
 ```
 
-The unreleased `.preserve_theme(true)` option preserves the parent UI's control visuals,
+The `.preserve_theme(true)` option preserves the parent UI's control visuals,
 as on `Glass`. Toolbar spacing and padding still apply.
 
 ### `GlassSlider` (since 0.1.4)
 
-The development version supports `.animate(false)` to disable hover/press material
-transitions, with the same timing policy as `GlassButton`. The thumb retains its white
+`.animate(false)` disables hover/press material transitions, with the same timing policy
+as `GlassButton`. The thumb retains its white
 tint and subdued highlight; the value and thumb position always update immediately.
 
 Horizontal linear slider for `&mut f32`, with an editable value above the track:
@@ -134,7 +135,8 @@ draw call. Use this outside `LiveBackdrop::run`'s content closure, like other gl
 ### `paint_glass(ui, rect, &style)`
 
 Paints only the surface; build your own widgets with it (allocate a rect, paint glass, paint
-content).
+content). The surface honours `ui.painter().opacity()`, so it fades under
+`ui.add_enabled_ui(false, ..)` or `Ui::set_opacity` like other egui shapes.
 
 ## GlassStyle
 
@@ -183,8 +185,8 @@ live.set_fonts(font_definitions);                                       // if th
 live.run(ui, clear_color, |ui| page(ui));                               // every frame
 ```
 
-The development version also provides
-`run_with_quality(ui, clear_color, LiveBackdropQuality, closure)`:
+`run_with_quality(ui, clear_color, LiveBackdropQuality, closure)` selects the off-screen
+resolution per call:
 
 | Quality | Off-screen width and height | Approximate pixel count |
 |---|---|---|
@@ -262,7 +264,7 @@ when the surface format is sRGB. Each surface costs one draw call and one 256-by
 
 ## Demo app
 
-The development version adds **Copy Rust**, **Reset**, and a **Modified** indicator.
+The demo has **Copy Rust**, **Reset**, and a **Modified** indicator.
 Copy Rust produces a complete `egui_glass::GlassStyle` expression using exact premultiplied
 tint bytes and round-trip float literals. Reset restores the last selected preset or
 successfully imported material, leaving Live backdrop unchanged. Selecting a preset or
@@ -316,7 +318,7 @@ cargo clippy --workspace --all-targets --all-features    # kept warning-free
 ```
 
 CI (`.github/workflows/ci.yml`) runs default/serde library tests and clippy on Linux, macOS and
-Windows, checks Rust 1.92, builds API docs and the package, and builds the demo on macOS and
+Windows, checks Rust 1.95, builds API docs and the package, and builds the demo on macOS and
 Windows. These automated checks do not exercise GPU rendering.
 
 See [CONTRIBUTING.md](../CONTRIBUTING.md) for the release checklist. `release.yml` checks the tag
@@ -325,7 +327,7 @@ publishing to crates.io with the `CARGO_REGISTRY_TOKEN` secret.
 
 See `CLAUDE.md` for the code layout and the design rules the look follows.
 
-## Managed setup (development version)
+## Managed setup
 
 `GlassContext::new(ctx, render_state, msaa_samples) -> Result<GlassContext, GlassError>`
 replaces the manual `init` / `LiveBackdrop::new` sequence. Store the result in app state.

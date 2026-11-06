@@ -36,7 +36,7 @@ struct Uniforms {
     corner_a: [f32; 4], // p, a, b, c
     corner_b: [f32; 4], // d, r, theta3, 0
     fill: [f32; 4],     // colour outside the backdrop rect
-    shadow_geo: [f32; 4], // offset, spread, 0, 0
+    shadow_geo: [f32; 4], // offset, spread, opacity, 0
 }
 
 /// Smoothed corner geometry in the corner's local frame (px), following the
@@ -303,13 +303,15 @@ pub(crate) struct GlassCallback {
     pub backdrop_rect: Rect,
     pub fill: egui::Color32,
     pub style: GlassStyle,
+    /// The painter's opacity. egui cannot fade paint callbacks, so the shader applies it.
+    pub opacity: f32,
     pub pass_nr: u64,
     slot: AtomicU32,
 }
 
 impl GlassCallback {
-    pub fn new(rect: Rect, backdrop_rect: Rect, fill: egui::Color32, style: GlassStyle, pass_nr: u64) -> Self {
-        Self { rect, backdrop_rect, fill, style, pass_nr, slot: AtomicU32::new(0) }
+    pub fn new(rect: Rect, backdrop_rect: Rect, fill: egui::Color32, style: GlassStyle, opacity: f32, pass_nr: u64) -> Self {
+        Self { rect, backdrop_rect, fill, style, opacity, pass_nr, slot: AtomicU32::new(0) }
     }
 
     fn uniforms(&self, ppp: f32, srgb_out: bool, max_lod: f32) -> Uniforms {
@@ -350,7 +352,7 @@ impl GlassCallback {
             corner_a: [corner[0], corner[1], corner[2], corner[3]],
             corner_b: [corner[4], corner[5], corner[6], 0.0],
             fill: unpremultiply(self.fill),
-            shadow_geo: [s.shadow_offset * ppp, s.shadow_spread * ppp, 0.0, 0.0],
+            shadow_geo: [s.shadow_offset * ppp, s.shadow_spread * ppp, self.opacity, 0.0],
         }
     }
 }

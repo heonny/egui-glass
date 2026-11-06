@@ -1,8 +1,8 @@
 [package]
 name = "egui_glass"
-version = "0.1.5"
+version = "0.2.0"
 edition = "2021"
-rust-version = "1.92"
+rust-version = "1.95"
 readme = "../../README.md"
 categories = ["gui", "graphics", "rendering"]
 license = "MIT"
