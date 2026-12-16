@@ -6,11 +6,14 @@ use egui_wgpu::RenderState;
 use crate::{GlassContext, GlassError};
 
 fn render_state() -> RenderState {
+    render_state_for(wgpu::TextureFormat::Rgba8Unorm)
+}
+
+fn render_state_for(target_format: wgpu::TextureFormat) -> RenderState {
     pollster::block_on(async {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let adapter = instance.request_adapter(&Default::default()).await.expect("native GPU adapter required");
         let (device, queue) = adapter.request_device(&Default::default()).await.expect("GPU device required");
-        let target_format = wgpu::TextureFormat::Rgba8Unorm;
         let renderer = egui_wgpu::Renderer::new(&device, target_format, Default::default());
         RenderState {
             instance, adapter, available_adapters: vec![], device, queue, target_format,
@@ -168,4 +171,35 @@ fn disabled_glass_fades_towards_the_backdrop_like_other_widgets() {
     let (enabled, disabled) = (button_pixel(true), button_pixel(false));
     assert!(enabled > 20, "enabled glass should lighten the black backdrop, got {enabled}");
     assert!(disabled > 0 && disabled < enabled, "disabled glass should be fainter: enabled {enabled}, disabled {disabled}");
+}
+
+#[test]
+#[ignore = "requires a native wgpu adapter"]
+fn translucent_content_keeps_its_colour_behind_live_glass() {
+    let plain = crate::GlassStyle {
+        corner_radius: 0.0, blur: 0.0, refraction: 0.0, chromatic: 0.0, tint: Color32::TRANSPARENT, brightness: 1.0,
+        saturation: 1.0, specular: 0.0, border: 0.0, shadow: 0.0, ..crate::GlassStyle::regular()
+    };
+    for format in [wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Rgba8UnormSrgb] {
+        let rs = render_state_for(format);
+        let ctx = Context::default();
+        let glass = GlassContext::new(&ctx, &rs, 1).unwrap();
+        let pixel = |show_glass: bool| {
+            render_pixel(&rs, &ctx, [64, 64], [32, 32], |ui| {
+                let rect = ui.max_rect();
+                glass.live_backdrop().run(ui, Color32::from_rgb(200, 120, 40), |ui| {
+                    ui.painter().rect_filled(rect, 0.0, Color32::from_rgb(200, 120, 40));
+                    ui.painter().rect_filled(rect, 0.0, Color32::from_black_alpha(128));
+                });
+                if show_glass {
+                    crate::paint_glass(ui, rect.shrink(4.0), &plain);
+                }
+            })
+        };
+        let (bare, behind_glass) = (pixel(false), pixel(true));
+        assert!(
+            bare.iter().zip(behind_glass).all(|(a, b)| a.abs_diff(b) <= 2),
+            "{format:?}: {bare:?} on screen, {behind_glass:?} behind glass"
+        );
+    }
 }

@@ -204,8 +204,9 @@ Lower settings soften small refracted details. See [performance](performance.md)
 How: `run` shows `page` in `ui` as usual, then lays it out a second time in a **twin egui
 context** (memory cloned from the main one, input events cleared, a `Ui` with the same id and
 rect so scroll state matches), tessellates it and, inside a paint-callback `prepare`, renders it
-with a second `egui_wgpu::Renderer` into an sRGB texture, builds the mip pyramid and binds it as
-this frame's backdrop. Glass drawn after `run` (floating areas, later widgets) samples it; glass
+with a second `egui_wgpu::Renderer` into an sRGB texture (through a non-sRGB view unless the app's
+surface is sRGB, so blending matches the screen), builds the mip pyramid and binds it as this
+frame's backdrop. Glass drawn after `run` (floating areas, later widgets) samples it; glass
 inside `page` would be rendered into the backdrop too, so keep it outside.
 
 Cost: one extra layout and draw of the page per frame plus the pyramid blits. The twin pass

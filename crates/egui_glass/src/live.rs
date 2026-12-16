@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use egui::{ClippedPrimitive, Color32, Context, FontDefinitions, Id, Rect, Shape, Ui, UiBuilder};
 use egui_wgpu::{CallbackResources, CallbackTrait, RenderState, ScreenDescriptor};
 
-use crate::mipgen::{MipGen, Pyramid, FORMAT};
+use crate::mipgen::{MipGen, Pyramid, FORMAT, GAMMA_FORMAT};
 use crate::renderer::GlassResources;
 use crate::LiveBackdropQuality;
 
@@ -78,7 +78,7 @@ impl LiveBackdrop {
             .get::<GlassResources>()
             .map(|g| g.mipgen.clone())
             .expect("egui_glass::init must be called before LiveBackdrop::new");
-        let resources = LiveResources::new(&render_state.device, mipgen);
+        let resources = LiveResources::new(&render_state.device, mipgen, render_state.target_format.is_srgb());
         renderer.callback_resources.insert(resources);
         Self { twin, pending_fonts: Arc::new(Mutex::new(fonts)), pending_textures: Arc::default() }
     }
@@ -198,16 +198,20 @@ impl CallbackTrait for LiveCallback {
             );
         }
         {
-            let clear = egui::Rgba::from(frame.clear);
+            let (view, [r, g, b, _]) = if res.linear_blending {
+                (&target.mip_views[0], egui::Rgba::from(frame.clear).to_array())
+            } else {
+                (&target.gamma_view, frame.clear.to_normalized_gamma_f32())
+            };
             let mut pass = encoder
                 .begin_render_pass(&wgpu::RenderPassDescriptor {
                     label: Some("egui_glass_live"),
                     color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                        view: &target.mip_views[0],
+                        view,
                         depth_slice: None,
                         resolve_target: None,
                         ops: wgpu::Operations {
-                            load: wgpu::LoadOp::Clear(wgpu::Color { r: clear.r() as f64, g: clear.g() as f64, b: clear.b() as f64, a: 1.0 }),
+                            load: wgpu::LoadOp::Clear(wgpu::Color { r: r as f64, g: g as f64, b: b as f64, a: 1.0 }),
                             store: wgpu::StoreOp::Store,
                         },
                     })],
@@ -244,14 +248,18 @@ pub(crate) struct LiveResources {
     texture_map: HashMap<egui::TextureId, egui::TextureId>,
     mipgen: std::sync::Arc<MipGen>,
     target: Option<Pyramid>,
+    /// The app's surface is sRGB, so egui blends in linear space there. The off-screen copy
+    /// has to blend the same way, or text and translucent shapes change weight behind glass.
+    linear_blending: bool,
     /// Counts live frames; glass resources use it to know the live view is current.
     pass_counter: u64,
 }
 
 impl LiveResources {
-    fn new(device: &wgpu::Device, mipgen: std::sync::Arc<MipGen>) -> Self {
-        let renderer = egui_wgpu::Renderer::new(device, FORMAT, egui_wgpu::RendererOptions::default());
-        Self { renderer, texture_map: HashMap::new(), mipgen, target: None, pass_counter: 0 }
+    fn new(device: &wgpu::Device, mipgen: std::sync::Arc<MipGen>, linear_blending: bool) -> Self {
+        let format = if linear_blending { FORMAT } else { GAMMA_FORMAT };
+        let renderer = egui_wgpu::Renderer::new(device, format, egui_wgpu::RendererOptions::default());
+        Self { renderer, texture_map: HashMap::new(), mipgen, target: None, linear_blending, pass_counter: 0 }
     }
 
     /// Mirrors a native texture of the app's renderer (`app_id`) into the twin renderer.
