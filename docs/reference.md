@@ -232,9 +232,10 @@ them later is missing from the copy. Differences from `run`:
 
 - The shapes are replayed with the twin context's font atlas. Keep its fonts synchronized, as for
   `run`. Layer transforms, such as those of `egui::Scene`, are applied.
-- While shapes, screen size, egui options, clear colour and quality equal those of the copy already
-  rendered, it is reused: no tessellation, off-screen draw or mipmaps in that frame, only the
-  comparison.
+- While shapes, screen size, tessellation and text options, clear colour and quality equal those of
+  the copy already drawn, it is reused: no tessellation, off-screen draw or mipmaps in that frame,
+  only the comparison. The GPU reports a copy as drawn a little later, so it is rendered again in
+  the first frames after a change.
 - Images registered with `register_native_texture` (or `set_backdrop`) appear, but a copy that shows
   one is rendered every frame, because its pixels can change under the same id. Other images and
   paint callbacks are left out.

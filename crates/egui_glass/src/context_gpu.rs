@@ -279,6 +279,20 @@ fn mirror_is_reused_until_something_changes() {
     }).drop_without_applying_deltas();
     assert_eq!(pixel(Color32::RED), [255, 0, 0, 255]);
 
+    // Nor does a frame whose commands are dropped, as egui-wgpu does without a surface to present to.
+    let input = egui::RawInput { screen_rect: Some(full), ..Default::default() };
+    let mut output = ctx.run_ui(input, |ui| {
+        fill(Color32::BLUE)(ui.ctx());
+        live.run_mirror(ui.ctx(), &[egui::LayerId::background(), layer], Color32::WHITE, crate::LiveBackdropQuality::Full);
+    });
+    output.textures_delta.clear();
+    let primitives = ctx.tessellate(output.shapes, output.pixels_per_point);
+    let screen = egui_wgpu::ScreenDescriptor { size_in_pixels: [128, 64], pixels_per_point: 1.0 };
+    let mut encoder = rs.device.create_command_encoder(&Default::default());
+    rs.renderer.write().update_buffers(&rs.device, &rs.queue, &mut encoder, &primitives, &screen);
+    drop(encoder);
+    assert_eq!(pixel(Color32::BLUE), [0, 0, 255, 255]);
+
     // `run` replaces the copy.
     render_pixel(&rs, &ctx, [128, 64], [0, 0], |ui| live.run(ui, Color32::WHITE, |_| {}));
     assert_eq!(pixel(Color32::RED), [255, 0, 0, 255]);

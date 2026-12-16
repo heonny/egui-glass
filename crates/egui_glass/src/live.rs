@@ -8,9 +8,10 @@
 //! painted on some layers, and nothing at all while that stays the same.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use egui::epaint::{ClippedShape, Primitive};
+use egui::epaint::{ClippedShape, Primitive, TessellationOptions, TextOptions};
 use egui::{ClippedPrimitive, Color32, Context, FontDefinitions, Id, LayerId, Rect, Shape, TextureId, Ui, UiBuilder};
 use egui_wgpu::{CallbackResources, CallbackTrait, RenderState, ScreenDescriptor};
 
@@ -45,12 +46,32 @@ pub struct LiveBackdrop {
     twin: Context,
     pending_fonts: Arc<Mutex<Option<FontDefinitions>>>,
     pending_textures: Arc<PendingTextures>,
-    rendered: RenderedMirror,
+    rendered: Rendered,
 }
 
-/// The mirror the off-screen copy shows, if it shows one. Set when the copy is rendered, not when
-/// it is laid out: egui may discard a pass, and its paint callbacks then never run.
-type RenderedMirror = Arc<Mutex<Option<Mirror>>>;
+/// The mirror rendered into the off-screen copy last, if the copy shows one.
+type Rendered = Arc<Mutex<Option<RenderedMirror>>>;
+
+struct RenderedMirror {
+    mirror: Mirror,
+    size: [u32; 2],
+    /// Set once the GPU has drawn it. Until then the copy may never be: egui can discard a pass
+    /// before its callbacks run, and egui-wgpu drops the commands of a frame after they ran when
+    /// the window has no surface to present to, for example while it is covered.
+    drawn: Arc<AtomicBool>,
+}
+
+/// Records what is being rendered into the copy. Returns the flag to set once it is drawn.
+fn record(rendered: &mut Option<RenderedMirror>, mirror: Mirror, size: [u32; 2]) -> Arc<AtomicBool> {
+    // The same may be rendered again before the GPU is done with it. Whichever frame is drawn
+    // first will do, so they share the flag.
+    let drawn = match rendered.take() {
+        Some(last) if last.size == size && last.mirror == mirror => last.drawn,
+        _ => Arc::default(),
+    };
+    *rendered = Some(RenderedMirror { mirror, size, drawn: drawn.clone() });
+    drawn
+}
 
 /// Everything a mirrored copy depends on: equal mirrors give equal pixels.
 #[derive(PartialEq)]
@@ -58,8 +79,8 @@ struct Mirror {
     shapes: Vec<ClippedShape>,
     screen_rect: Rect,
     pixels_per_point: f32,
-    /// For the tessellation and text rendering settings.
-    options: egui::Options,
+    tessellation_options: TessellationOptions,
+    text_options: TextOptions,
     clear: Color32,
     quality: LiveBackdropQuality,
 }
@@ -168,13 +189,16 @@ impl LiveBackdrop {
             shapes: painted_shapes(ctx, layers),
             screen_rect,
             pixels_per_point: ctx.pixels_per_point(),
-            options: ctx.options(|options| options.clone()),
+            tessellation_options: ctx.options(|options| options.tessellation_options),
+            text_options: ctx.global_style().visuals.text_options,
             clear,
             quality,
         };
         let fonts_changed = self.pending_fonts.lock().expect("font update lock poisoned").is_some();
-        let unchanged = !fonts_changed && self.rendered.lock().expect("mirror lock poisoned").as_ref() == Some(&mirror);
-        let callback = if unchanged {
+        let reusable = !fonts_changed
+            && self.rendered.lock().expect("mirror lock poisoned").as_ref()
+                .is_some_and(|last| last.drawn.load(Ordering::Relaxed) && last.mirror == mirror);
+        let callback = if reusable {
             let reuse = ReuseCallback { quality, rendered: self.rendered.clone() };
             Shape::Callback(egui_wgpu::Callback::new_paint_callback(screen_rect, reuse))
         } else {
@@ -280,7 +304,7 @@ struct FrameData {
 struct LiveCallback {
     frame: Mutex<Option<FrameData>>,
     textures: Arc<PendingTextures>,
-    rendered: RenderedMirror,
+    rendered: Rendered,
 }
 
 impl CallbackTrait for LiveCallback {
@@ -357,7 +381,13 @@ impl CallbackTrait for LiveCallback {
         }
         free_textures(&mut res.renderer, &mut textures);
         mipgen.generate(encoder, target);
-        *self.rendered.lock().expect("mirror lock poisoned") = frame.mirror;
+        let mut rendered = self.rendered.lock().expect("mirror lock poisoned");
+        if let Some(mirror) = frame.mirror {
+            let drawn = record(&mut rendered, mirror, [w, h]);
+            encoder.on_submitted_work_done(move || drawn.store(true, Ordering::Relaxed));
+        } else {
+            *rendered = None;
+        }
         bind_copy(resources, frame.quality);
         commands
     }
@@ -368,7 +398,7 @@ impl CallbackTrait for LiveCallback {
 /// Keeps the copy rendered in an earlier frame as the backdrop.
 struct ReuseCallback {
     quality: LiveBackdropQuality,
-    rendered: RenderedMirror,
+    rendered: Rendered,
 }
 
 impl CallbackTrait for ReuseCallback {
@@ -459,5 +489,39 @@ pub(crate) mod test_support {
     /// How many passes the off-screen context has run.
     pub fn twin_passes(live: &super::LiveBackdrop) -> u64 {
         live.twin.cumulative_pass_nr()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mirror(clear: Color32) -> Mirror {
+        Mirror {
+            shapes: Vec::new(),
+            screen_rect: Rect::ZERO,
+            pixels_per_point: 1.0,
+            tessellation_options: Default::default(),
+            text_options: Default::default(),
+            clear,
+            quality: LiveBackdropQuality::Full,
+        }
+    }
+
+    #[test]
+    fn a_drawn_frame_vouches_only_for_the_copy_it_drew() {
+        let size = [8, 8];
+        let mut rendered = None;
+        let first = record(&mut rendered, mirror(Color32::RED), size);
+        let again = record(&mut rendered, mirror(Color32::RED), size);
+        first.store(true, Ordering::Relaxed);
+        assert!(again.load(Ordering::Relaxed), "the same copy, rendered again before the GPU was done");
+
+        let resized = record(&mut rendered, mirror(Color32::RED), [9, 8]);
+        assert!(!resized.load(Ordering::Relaxed), "a new size is a new texture");
+        let other = record(&mut rendered, mirror(Color32::BLUE), size);
+        let back = record(&mut rendered, mirror(Color32::RED), size);
+        other.store(true, Ordering::Relaxed);
+        assert!(!back.load(Ordering::Relaxed), "the other copy was drawn over it");
     }
 }
