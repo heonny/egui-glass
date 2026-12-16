@@ -62,6 +62,15 @@ The closure runs for both visible and off-screen layout; keep file writes, netwo
 and simulation updates outside it. Create one live backdrop per renderer before registering
 textures, and keep its fonts synchronized with the main context.
 
+If the page should run only once, for example a canvas with its own state, paint it as usual and
+mirror its layers instead. While they do not change, the copy is reused:
+
+```rust
+my_canvas(ui);
+live.run_mirror(ui.ctx(), &[egui::LayerId::background()], page_color, LiveBackdropQuality::Full);
+Glass::panel().show(ui, |ui| { /* floats over the canvas */ });
+```
+
 ## 4. Draw glass
 
 ```rust

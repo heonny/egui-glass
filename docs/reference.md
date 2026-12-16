@@ -215,6 +215,31 @@ are known only to the app renderer; `register_native_texture`
 mirrors them (with id remapping) into the twin renderer. If a frame does not call `run`, glass
 falls back to the static backdrop automatically.
 
+### Mirroring painted layers
+
+`run_mirror(ctx, &layers, clear_color, quality)` copies what is already painted on the given layers
+instead of laying content out again:
+
+```rust
+canvas(ui);                                                             // paints on the background layer
+live.run_mirror(ui.ctx(), &[egui::LayerId::background()], clear_color, LiveBackdropQuality::Full);
+// glass from here on
+```
+
+Use it when the content should run once per frame, for example a canvas with its own state and
+input handling. Call it after the layers are painted and before any glass; what is painted on
+them later is missing from the copy. Differences from `run`:
+
+- The shapes are replayed with the twin context's font atlas. Keep its fonts synchronized, as for
+  `run`. Layer transforms, such as those of `egui::Scene`, are applied.
+- While shapes, screen size, tessellation and text options, clear colour and quality equal those of
+  the copy already drawn, it is reused: no tessellation, off-screen draw or mipmaps in that frame,
+  only the comparison. The GPU reports a copy as drawn a little later, so it is rendered again in
+  the first frames after a change.
+- Images registered with `register_native_texture` (or `set_backdrop`) appear, but a copy that shows
+  one is rendered every frame, because its pixels can change under the same id. Other images and
+  paint callbacks are left out.
+
 ## How the shader works
 
 One fragment shader per glass surface, drawn as a single triangle over the callback rect
