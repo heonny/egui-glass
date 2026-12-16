@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Integration
+
+- Add `LiveBackdrop::run_mirror`, which makes what is already painted on some layers the backdrop
+  instead of laying it out a second time, and reuses the off-screen copy while nothing changes.
+- Images that are not registered with the library are left out of the live backdrop. Their texture
+  id could belong to another image there, which then showed up in their place.
+
 ## 0.2.0 - 2026-11-06
 
 ### Compatibility
