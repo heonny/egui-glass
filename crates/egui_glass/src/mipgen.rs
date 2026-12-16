@@ -1,7 +1,10 @@
 //! GPU mip pyramid for backdrop textures: sRGB texture (linear-light filtering),
-//! a non-sRGB view for the glass shader (gamma bytes), 13-tap downsample blits.
+//! non-sRGB views for the glass shader and for drawing egui (gamma bytes), 13-tap
+//! downsample blits.
 
 pub(crate) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
+/// The same bytes without the sRGB conversion.
+pub(crate) const GAMMA_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 /// A backdrop texture with its per-level render views and the sampling view.
 pub(crate) struct Pyramid {
@@ -11,6 +14,8 @@ pub(crate) struct Pyramid {
     pub mip_views: Vec<wgpu::TextureView>,
     /// Non-sRGB view over all levels; sampled by the glass shader as gamma bytes.
     pub sample_view: wgpu::TextureView,
+    /// Non-sRGB view of level 0, for drawing egui with gamma-space blending.
+    pub gamma_view: wgpu::TextureView,
     bind_groups: Vec<wgpu::BindGroup>,
 }
 
@@ -93,7 +98,7 @@ impl MipGen {
             dimension: wgpu::TextureDimension::D2,
             format: FORMAT,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | extra_usage,
-            view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
+            view_formats: &[GAMMA_FORMAT],
         });
         let mip_views: Vec<_> = (0..mip_level_count)
             .map(|level| texture.create_view(&wgpu::TextureViewDescriptor { base_mip_level: level, mip_level_count: Some(1), ..Default::default() }))
@@ -111,8 +116,9 @@ impl MipGen {
                 })
             })
             .collect();
-        let sample_view = texture.create_view(&wgpu::TextureViewDescriptor { format: Some(wgpu::TextureFormat::Rgba8Unorm), ..Default::default() });
-        Pyramid { texture, size: [w, h], mip_views, sample_view, bind_groups }
+        let sample_view = texture.create_view(&wgpu::TextureViewDescriptor { format: Some(GAMMA_FORMAT), ..Default::default() });
+        let gamma_view = texture.create_view(&wgpu::TextureViewDescriptor { format: Some(GAMMA_FORMAT), mip_level_count: Some(1), ..Default::default() });
+        Pyramid { texture, size: [w, h], mip_views, sample_view, gamma_view, bind_groups }
     }
 
     /// Fills levels 1.. from level 0.
