@@ -95,9 +95,23 @@ fn consider(q: vec2<f32>, a: vec2<f32>, b: vec2<f32>, n: Nearest) -> Nearest {
     return n;
 }
 
-fn sd_smooth_box(pos: vec2<f32>, half: vec2<f32>) -> f32 {
+// The corner polyline is the expensive part, so it is only walked near a corner's
+// edge. Outside the shape and down to `depth` inside it the distance is exact; any
+// deeper, it is only guaranteed to be below `-depth`.
+fn sd_smooth_box(pos: vec2<f32>, half: vec2<f32>, depth: f32) -> f32 {
     let q = abs(pos);
     let p = u.corner_a.x;
+    // Deep inside: the shape contains the box with its corners cut off straight from
+    // one end of the corner curve to the other, so it is at least as deep as that.
+    let e = half - q;
+    let inscribed = min(min(e.x, e.y), (e.x + e.y - p) * 0.70710678);
+    if (inscribed > depth) {
+        return -inscribed;
+    }
+    // Along a straight edge, with the corner curve more than `depth` away.
+    if (max(e.x, e.y) > p + depth) {
+        return -min(e.x, e.y);
+    }
     var n = Nearest(1e9, 0.0);
     var a = vec2<f32>(0.0, half.y);
     var b = vec2<f32>(half.x - p, half.y);
@@ -165,14 +179,20 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let p = frag.xy;
     let center = (u.rect_min + u.rect_max) * 0.5;
     let half = (u.rect_max - u.rect_min) * 0.5;
-    let d = sd_smooth_box(p - center, half);
+    // Deeper than the lens zone and the hairline border nothing depends on the distance.
+    let d = sd_smooth_box(p - center, half, max(u.edge_width, 0.0) + 2.0);
     let mask = 1.0 - smoothstep(-0.5, 0.5, d);
 
     // Shadow (outside the shape only): the shape pushed down and grown by the spread.
-    let sh_off = vec2<f32>(0.0, u.shadow_geo.x);
-    let ds = sd_smooth_box(p - center - sh_off, half) - u.shadow_geo.y;
-    let sh_t = 1.0 - smoothstep(-u.shadow_radius * 0.25, u.shadow_radius, ds);
-    let shadow = u.shadow * sh_t * sh_t * (1.0 - mask); // quadratic tail: soft, mostly near the edge
+    var shadow = 0.0;
+    if (mask < 1.0 && u.shadow > 0.0) {
+        let sh_off = vec2<f32>(0.0, u.shadow_geo.x);
+        let spread = u.shadow_geo.y;
+        let fade_in = u.shadow_radius * 0.25; // full strength this far inside the shadow's edge
+        let ds = sd_smooth_box(p - center - sh_off, half, max(fade_in - spread, 0.0)) - spread;
+        let sh_t = 1.0 - smoothstep(-fade_in, u.shadow_radius, ds);
+        shadow = u.shadow * sh_t * sh_t * (1.0 - mask); // quadratic tail: soft, mostly near the edge
+    }
 
     if (mask <= 0.0 && shadow <= 0.0) {
         discard;

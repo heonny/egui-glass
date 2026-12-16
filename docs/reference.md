@@ -222,6 +222,8 @@ One fragment shader per glass surface, drawn as a single triangle over the callb
 
 1. **Shape**: signed distance to a box with smoothed corners, evaluated as a polyline (Bezier +
    arc from the corner model), folded into one quadrant. Anti-aliased mask from the distance.
+   The polyline is only walked near a corner's edge; elsewhere a straight-edge distance, or a
+   lower bound deep inside where nothing depends on the exact value, is enough.
 2. **Lens**: within `edge_width` of the edge the backdrop is sampled displaced outward along the
    analytic rounded-box normal (the polyline gradient would be faceted), with a circular
    profile and an RGB split for `chromatic`.

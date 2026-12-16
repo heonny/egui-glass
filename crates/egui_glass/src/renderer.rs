@@ -417,4 +417,30 @@ mod tests {
         assert_eq!(r, 20.0);
         assert!(p <= 20.0 + 1e-4);
     }
+
+    /// The shader takes the box with its corners cut off straight, from one end of the corner
+    /// curve to the other, to lie inside the shape (`sd_smooth_box` in glass.wgsl).
+    #[test]
+    fn corner_curve_stays_outside_the_straight_cut() {
+        for radius in [0.5, 4.0, 18.0, 60.0, 500.0] {
+            for smoothing in [0.0, 0.3, 0.6, 1.0] {
+                for budget in [4.0, 30.0, 60.0, 400.0] {
+                    let [p, a, b, c, d, r, theta3] = corner_params(radius, smoothing, budget);
+                    // One half of the curve; the other is its mirror image.
+                    let control = [[p, 0.0], [p - a, 0.0], [p - a - b, 0.0], [p - a - b - c, d]];
+                    let curve = (0..=32).map(|i| i as f32 / 32.0).flat_map(|t| {
+                        let u = 1.0 - t;
+                        let weights = [u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t];
+                        let bezier = [0, 1].map(|axis| (0..4).map(|k| weights[k] * control[k][axis]).sum::<f32>());
+                        let (sin, cos) = (theta3 + t * (-0.75 * std::f32::consts::PI - theta3)).sin_cos();
+                        [bezier, [r + r * cos, r + r * sin]]
+                    });
+                    for [x, y] in curve {
+                        let eps = 1e-4 * p.max(1.0);
+                        assert!(x >= -eps && y >= -eps && x + y <= p + eps, "({x}, {y}) for {radius}, {smoothing}, {budget}");
+                    }
+                }
+            }
+        }
+    }
 }
